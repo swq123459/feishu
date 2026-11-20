@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -343,14 +342,7 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 	}()
 
 	// Block until the user answers.
-	answer := <-resultBox
-	// Give the SDK a short grace period to flush the final ACK (the toast +
-	// rebuilt card fulfill the 3-second callback deadline and reach the client
-	// in one response). Exiting immediately would drop that ACK and leave the
-	// card unhighlighted even though the answer was received. Must stay under
-	// the 3s callback timeout, so 2s leaves a safe margin.
-	time.Sleep(2 * time.Second)
-	return answer, nil
+	return <-resultBox, nil
 }
 
 func main() {

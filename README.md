@@ -41,13 +41,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o feishu.exe .
 
 ### 配置
 
-凭据可用**全局参数**或**环境变量**，两种任选：
+凭据全部通过**全局命令行参数**传入（不从环境变量读取）：
 
-| 参数 | 环境变量 | 说明 |
-|------|----------|------|
-| `--app-id` | `FEISHU_APP_ID` | 飞书自建应用 App ID |
-| `--app-secret` | `FEISHU_APP_SECRET` | 飞书自建应用 App Secret |
-| `--chat-id` | `FEISHU_CHAT_ID` | 目标会话 ID |
+| 参数 | 说明 |
+|------|------|
+| `--app-id` | 飞书自建应用 App ID |
+| `--app-secret` | 飞书自建应用 App Secret |
+| `--chat-id` | 目标会话 ID |
 
 > 这三个是**全局参数**，不属于任何子命令，放在子命令前或后均可解析。
 

@@ -337,12 +337,6 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 }
 
 func main() {
-	envCfg := config{
-		appID:     os.Getenv("FEISHU_APP_ID"),
-		appSecret: os.Getenv("FEISHU_APP_SECRET"),
-		chatID:    os.Getenv("FEISHU_CHAT_ID"),
-	}
-
 	rootCmd := &cobra.Command{
 		Use:   "feishu",
 		Short: "飞书消息与交互式问答 CLI",
@@ -352,18 +346,18 @@ func main() {
 		SilenceErrors: true,
 	}
 
+	var cfg config
 	// Global flags: pinned to the root command and shared by all subcommands,
 	// so they may be placed before or after the subcommand name.
-	rootCmd.PersistentFlags().StringVarP(&envCfg.appID, "app-id", "", envCfg.appID, "飞书自建应用 App ID")
-	rootCmd.PersistentFlags().StringVarP(&envCfg.appSecret, "app-secret", "", envCfg.appSecret, "飞书自建应用 App Secret")
-	rootCmd.PersistentFlags().StringVarP(&envCfg.chatID, "chat-id", "", envCfg.chatID, "目标会话 ID")
+	rootCmd.PersistentFlags().StringVar(&cfg.appID, "app-id", "", "飞书自建应用 App ID")
+	rootCmd.PersistentFlags().StringVar(&cfg.appSecret, "app-secret", "", "飞书自建应用 App Secret")
+	rootCmd.PersistentFlags().StringVar(&cfg.chatID, "chat-id", "", "目标会话 ID")
 
 	textCmd := &cobra.Command{
 		Use:   "text",
 		Short: "发一条一次性文本（可附带图片）消息",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := resolveConfig(envCfg)
-			if err != nil {
+			if err := validateConfig(&cfg); err != nil {
 				return err
 			}
 			content, _ := cmd.Flags().GetString("text")
@@ -392,8 +386,7 @@ func main() {
 		Long: "在飞书里向用户发送一张交互式问题卡片，阻塞等待用户作答，" +
 			"成功后打印答案并结束。用于 agent 需要向用户反向提问/征询意见的场景。",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cfg, err := resolveConfig(envCfg)
-			if err != nil {
+			if err := validateConfig(&cfg); err != nil {
 				return err
 			}
 			question, _ := cmd.Flags().GetString("question")
@@ -422,10 +415,10 @@ func main() {
 	}
 }
 
-// resolveConfig validates that all credentials are present.
-func resolveConfig(c config) (config, error) {
+// validateConfig checks that all credentials are provided on the command line.
+func validateConfig(c *config) error {
 	if c.appID == "" || c.appSecret == "" || c.chatID == "" {
-		return config{}, fmt.Errorf("缺少 App ID / App Secret / 会话 ID（可用全局 flag --app-id/--app-secret/--chat-id，或环境变量 FEISHU_*）")
+		return fmt.Errorf("缺少 App ID / App Secret / 会话 ID（请通过全局 flag --app-id/--app-secret/--chat-id 指定）")
 	}
-	return c, nil
+	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	lark "github.com/larksuite/oapi-sdk-go/v3"
+	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -24,8 +25,19 @@ type config struct {
 	chatID    string
 }
 
+// silentLogger is a larkcore.Logger that drops everything, used to quiet the
+// SDK's dispatcher logger so an agent-facing CLI emits only its own output.
+type silentLogger struct{}
+
+func (silentLogger) Debug(context.Context, ...interface{}) {}
+func (silentLogger) Info(context.Context, ...interface{})  {}
+func (silentLogger) Warn(context.Context, ...interface{})  {}
+func (silentLogger) Error(context.Context, ...interface{}) {}
+
 func newClient(cfg config) *lark.Client {
-	return lark.NewClient(cfg.appID, cfg.appSecret)
+	return lark.NewClient(cfg.appID, cfg.appSecret,
+		lark.WithLogLevel(larkcore.LogLevelError),
+	)
 }
 
 // sendTextMsg sends a plain-text message via the SDK (token handled internally).
@@ -282,7 +294,21 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 		default:
 		}
 	}
+	// The SDK's NewEventDispatcher hard-codes an unfiltered logger and prints
+	// "event-dispatch is ready" during construction. Swap os.Stdout to a
+	// discard writer just for that call so an agent-facing CLI emits nothing
+	// but its own answer line, then restore it and replace the dispatcher's
+	// logger with a silent one so no later event logs leak either.
+	stdout := os.Stdout
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		return "", err
+	}
+	os.Stdout = null
 	eventDisp := dispatcher.NewEventDispatcher("", "")
+	eventDisp.Config.Logger = silentLogger{}
+	os.Stdout = stdout
+	_ = null.Close()
 	eventDisp.OnP2CardActionTrigger(
 		func(ctx context.Context, e *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
 			if e.Event == nil || e.Event.Action == nil {
@@ -332,6 +358,7 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 
 	wsClient := ws.NewClient(cfg.appID, cfg.appSecret,
 		ws.WithEventHandler(eventDisp),
+		ws.WithLogLevel(larkcore.LogLevelError),
 	)
 	wsCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -41,6 +41,16 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags netgo -o feishu.exe .
 
 产物为自包含单文件，拷到目标环境直接运行。
 
+### 输出约定（面向 agent）
+
+本工具是为 AI agent 调用的，**stdout 保持干净**，只输出结果行，SDK 的所有日志（`client ready`、`connected to wss://...`、事件分发等）都被静默：
+
+- `text` 成功：`sent ok`
+- `ask` 成功发卡：`card sent, message_id=<id>`，用户作答后返回 `answer: <答案>`
+- 错误：`feishu: <错误信息>`（走 stderr）
+
+agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到结构化结果，无需过滤 SDK 噪音日志。
+
 ### 配置
 
 凭据全部通过**全局命令行参数**传入（不从环境变量读取）：

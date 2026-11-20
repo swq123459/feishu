@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -271,8 +272,17 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 		fmt.Printf("card sent, message_id=%s\n", *resp.Data.MessageId)
 	}
 
-	// Collect the answer via the long-connection callback.
+	// Collect the answer via the long-connection callback. Buffered so a
+	// handler goroutine never blocks on the send (the SDK ACKs synchronously
+	// only after the handler returns; blocking here would stall that ACK and
+	// make the tap appear unresponsive).
 	resultBox := make(chan string, 1)
+	sendAnswer := func(a string) {
+		select {
+		case resultBox <- a:
+		default:
+		}
+	}
 	eventDisp := dispatcher.NewEventDispatcher("", "")
 	eventDisp.OnP2CardActionTrigger(
 		func(ctx context.Context, e *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
@@ -302,7 +312,7 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 					Type: "raw",
 					Data: quizCardWithResult(question, options, requestID, chosen),
 				}
-				resultBox <- answer
+				sendAnswer(answer)
 				return resp, nil
 			}
 			// Editor submit.
@@ -314,7 +324,7 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 					return resp, nil
 				}
 				resp.Toast.Content = "已提交：" + text
-				resultBox <- text
+				sendAnswer(text)
 				return resp, nil
 			}
 			return resp, nil
@@ -324,16 +334,23 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 	wsClient := ws.NewClient(cfg.appID, cfg.appSecret,
 		ws.WithEventHandler(eventDisp),
 	)
-	ctx, cancel := context.WithCancel(context.Background())
+	wsCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		if err := wsClient.Start(ctx); err != nil {
+		if err := wsClient.Start(wsCtx); err != nil {
 			// On failure, downstream will timeout waiting for the answer.
 		}
 	}()
 
 	// Block until the user answers.
-	return <-resultBox, nil
+	answer := <-resultBox
+	// Give the SDK a short grace period to flush the final ACK (the toast +
+	// rebuilt card fulfill the 3-second callback deadline and reach the client
+	// in one response). Exiting immediately would drop that ACK and leave the
+	// card unhighlighted even though the answer was received. Must stay under
+	// the 3s callback timeout, so 2s leaves a safe margin.
+	time.Sleep(2 * time.Second)
+	return answer, nil
 }
 
 func main() {

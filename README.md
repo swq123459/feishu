@@ -26,15 +26,17 @@
 需要 Go 1.22+（含 spf13/cobra、Google uuid、larksuite oapi-sdk）。
 
 ```bash
-go build -o feishu .
+# 静态编译（必须：避免依赖宿主 glibc，否则在较旧 Linux 上会报
+# GLIBC_2.32/2.34 not found）。产物是零 glibc 依赖的单文件二进制。
+CGO_ENABLED=0 go build -tags netgo -o feishu .
 ```
 
-或交叉编译出多平台产物：
+或交叉编译出多平台产物（同样静态、零 glibc 依赖）：
 
 ```bash
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o feishu-linux-amd64 .
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o feishu-linux-arm64 .    # RK3588 等
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o feishu.exe .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags netgo -o feishu-linux-amd64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags netgo -o feishu-linux-arm64 .    # RK3588 等
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags netgo -o feishu.exe .
 ```
 
 产物为自包含单文件，拷到目标环境直接运行。

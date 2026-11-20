@@ -1,0 +1,128 @@
+# feishu-go
+
+飞书（Feishu/Lark）消息与交互式问答 CLI。用 **Go + 官方 `oapi-sdk-go`** 重写的「自带电池」工具：
+在任意环境（离线、容器、多平台）直接调用，**零安装、零网络、不依赖 venv/pip**。
+
+它是 agent 与用户之间交互的桥梁，贯穿整个 agent 工作流：
+
+- `feishu text` —— 发一条**一次性**信息给用户（纯文本，可带图片）。
+- `feishu ask` —— **询问用户并阻塞等待用户返回答案**（飞书交互卡片 + 长连接回调）。
+
+## 为什么是 Go
+
+| 需求 | 方案 |
+|------|------|
+| 离线 / 容器 / 跨环境直接调用 | `go build` 生成**单文件静态二进制**，内嵌运行时与全部依赖 |
+| 多平台分发（RK3588 arm64 / Windows / Linux） | Go **交叉编译**，一条命令出多平台产物 |
+| 无 .venv / pip / 系统 Python 依赖 | 原生编译，无 shebang / 解释器问题 |
+| 官方 API 支持 + 长连接回调 | 官方 `larksuite/oapi-sdk-go`，内置 WS 长连接卡片事件 |
+
+> Python 版（`<home>/feishu`）以此为蓝本，功能 1:1 移植。
+
+## 快速开始
+
+### 构建
+
+需要 Go 1.22+（含 spf13/cobra、Google uuid、larksuite oapi-sdk）。
+
+```bash
+go build -o feishu .
+```
+
+或交叉编译出多平台产物：
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o feishu-linux-amd64 .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o feishu-linux-arm64 .    # RK3588 等
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o feishu.exe .
+```
+
+产物为自包含单文件，拷到目标环境直接运行。
+
+### 配置
+
+凭据可用**全局参数**或**环境变量**，两种任选：
+
+| 参数 | 环境变量 | 说明 |
+|------|----------|------|
+| `--app-id` | `FEISHU_APP_ID` | 飞书自建应用 App ID |
+| `--app-secret` | `FEISHU_APP_SECRET` | 飞书自建应用 App Secret |
+| `--chat-id` | `FEISHU_CHAT_ID` | 目标会话 ID |
+
+> 这三个是**全局参数**，不属于任何子命令，放在子命令前或后均可解析。
+
+## 用法示例
+
+### text —— 发一次性通知
+
+**发送即完成，不等待回复。** 成功打印 `sent ok`。
+
+```bash
+# 全局参数 + 子命令（推荐）
+./feishu --app-id AA --app-secret SS --chat-id CC text --text '任务已完成'
+
+# 附带图片
+./feishu --app-id AA --app-secret SS --chat-id CC text --text '结果截图' --image /path/pic.png
+```
+
+### ask —— 提问并等待用户返回
+
+发送一张交互式问题卡片，**阻塞等待**用户在飞书作答（无限等待，由宿主 agent 负责超时），拿到答案后打印 `answer: <答案>` 并结束。
+
+```bash
+# 给固定选项，用户可点选
+./feishu --app-id AA --app-secret SS --chat-id CC ask \
+  --question '你倾向用哪种方案？' \
+  --option '方案A：改动小' \
+  --option '方案B：性能好' \
+  --option '方案C：可维护'
+
+# 纯开放题（不传 --option），用户自由输入
+./feishu --app-id AA --app-secret SS --chat-id CC ask --question '请描述你遇到的问题'
+```
+
+### 交互行为
+
+卡片上始终同时提供两条作答路径，互相独立，用户任选其一：
+
+| 操作 | 行为 | CLI 返回 |
+|------|------|---------|
+| 点选固定选项 | 点击即提交；选中行蓝底高亮、按钮打勾置灰 | 立即返回该选项 |
+| 输入框填写 + 点【提交】 | 提交自定义内容 | 返回输入内容 |
+| 输入框留空 + 点【提交】 | toast 警告"请输入自定义内容" | 继续等待，不结束 |
+
+参数说明：
+
+- `--option`：固定选项，可多次传，用于让用户快速点选。
+- `--free-form '...'`：输入框占位提示文案（可选，默认 `请输入答案`）。
+
+## 使用约定（agent 场景）
+
+- 需要用户做决定 / 反向提问 → 用 `ask`，拿到 `answer:` 即用户的答复。
+- 只需单方向通知、无需回复 → 用 `text`。
+- `ask` 会阻塞直到用户作答才返回，超时由宿主 agent 调用时自带控制。
+
+## 多卡片隔离
+
+每次 `ask` 都会生成并注入一个 `request_id`，CLI 只接收**本卡片**的回调。
+**多个 agent / 进程可同时对同一飞书应用发起多个 `ask`，各收各的答案，互不串台。**
+
+## 前置条件（`ask` 依赖长连接回调）
+
+`ask` 依赖 WebSocket 长连接接收卡片交互回调，需满足：
+
+1. 应用为**企业自建应用**（长连接仅支持自建应用）。
+2. 开放平台【事件订阅】添加事件：`卡片回传交互`（`card.action.trigger`），订阅方式选**「使用长连接接收事件」**。
+3. 运行环境可访问公网以建立 WebSocket。
+4. 机器人需在目标群里，且卡片为共享卡片（已设 `update_multi: true`）。
+
+> 未配置长连接或未订阅该事件时，用户点击不会有回调，`ask` 会一直等待下去，需由宿主 agent 从外部中断。
+
+`feishu text` 不依赖长连接配置，可直接使用。
+
+## 技术栈
+
+- 语言 / 编译：Go 1.22+，`go build` 单文件静态二进制
+- CLI：`github.com/spf13/cobra`（子命令 + 持久化全局参数）
+- 飞书 SDK：`github.com/larksuite/oapi-sdk-go/v3`（官方，内置令牌管理与 WS 长连接）
+- UUID：`github.com/google/uuid`

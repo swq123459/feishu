@@ -1,0 +1,431 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/google/uuid"
+
+	lark "github.com/larksuite/oapi-sdk-go/v3"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
+	"github.com/larksuite/oapi-sdk-go/v3/ws"
+)
+
+type config struct {
+	appID     string
+	appSecret string
+	chatID    string
+}
+
+func newClient(cfg config) *lark.Client {
+	return lark.NewClient(cfg.appID, cfg.appSecret)
+}
+
+// sendTextMsg sends a plain-text message via the SDK (token handled internally).
+func sendTextMsg(cfg config, content string) error {
+	client := newClient(cfg)
+	textBody, _ := json.Marshal(map[string]string{"text": content})
+	req := larkim.NewCreateMessageReqBuilder().
+		ReceiveIdType("chat_id").
+		Body(larkim.NewCreateMessageReqBodyBuilder().
+			ReceiveId(cfg.chatID).
+			MsgType("text").
+			Content(string(textBody)).
+			Build()).
+		Build()
+	resp, err := client.Im.V1.Message.Create(context.Background(), req)
+	if err != nil {
+		return fmt.Errorf("send text failed: %w", err)
+	}
+	if resp.Code != 0 {
+		return fmt.Errorf("send text failed: code=%d msg=%s", resp.Code, resp.Msg)
+	}
+	return nil
+}
+
+// sendPostMsg sends a rich-text (post) message, optionally with an image.
+func sendPostMsg(cfg config, content, imagePath string) error {
+	client := newClient(cfg)
+
+	elements := []map[string]interface{}{{"tag": "text", "text": content}}
+
+	// Optionally attach an image.
+	if imagePath != "" {
+		imageKey, err := uploadImage(client, imagePath)
+		if err != nil {
+			return err
+		}
+		elements = append(elements, map[string]interface{}{"tag": "img", "image_key": imageKey})
+	}
+
+	postBody := map[string]interface{}{
+		"zh_cn": map[string]interface{}{
+			"title":   "",
+			"content": [][]map[string]interface{}{elements},
+		},
+	}
+	bodyJSON, _ := json.Marshal(postBody)
+
+	req := larkim.NewCreateMessageReqBuilder().
+		ReceiveIdType("chat_id").
+		Body(larkim.NewCreateMessageReqBodyBuilder().
+			ReceiveId(cfg.chatID).
+			MsgType("post").
+			Content(string(bodyJSON)).
+			Build()).
+		Build()
+	resp, err := client.Im.V1.Message.Create(context.Background(), req)
+	if err != nil {
+		return fmt.Errorf("send post failed: %w", err)
+	}
+	if resp.Code != 0 {
+		return fmt.Errorf("send post failed: code=%d msg=%s", resp.Code, resp.Msg)
+	}
+	return nil
+}
+
+// uploadImage uploads an image via the SDK and returns its image_key.
+func uploadImage(client *lark.Client, imagePath string) (string, error) {
+	f, err := os.Open(imagePath)
+	if err != nil {
+		return "", fmt.Errorf("open image failed: %w", err)
+	}
+	defer f.Close()
+
+	req := larkim.NewCreateImageReqBuilder().
+		Body(larkim.NewCreateImageReqBodyBuilder().
+			ImageType("message").
+			Image(f).
+			Build()).
+		Build()
+	resp, err := client.Im.V1.Image.Create(context.Background(), req)
+	if err != nil {
+		return "", fmt.Errorf("upload image failed: %w", err)
+	}
+	if resp.Code != 0 {
+		return "", fmt.Errorf("upload image failed: code=%d msg=%s", resp.Code, resp.Msg)
+	}
+	if resp.Data == nil || resp.Data.ImageKey == nil {
+		return "", fmt.Errorf("upload image failed: empty image_key")
+	}
+	return *resp.Data.ImageKey, nil
+}
+
+// ---- ask: interactive card + long-connection answer -------
+
+// callbackRequestID extracts the request_id a callback refers to, matching
+// Python's _callback_request_id semantics: option clicks carry it in
+// action.value; editor submits put it in the form_value key "answer__<rid>".
+func callbackRequestID(action *callback.CallBackAction) string {
+	if action.Value != nil {
+		if v, ok := action.Value["request_id"].(string); ok && v != "" {
+			return v
+		}
+	}
+	if len(action.FormValue) > 0 {
+		for name := range action.FormValue {
+			if strings.HasPrefix(name, "answer__") {
+				rest := strings.TrimPrefix(name, "answer__")
+				return strings.Split(rest, "_")[0]
+			}
+		}
+	}
+	return ""
+}
+
+// editorAnswer returns the value of the editor input whose key is
+// "answer__<request_id>". Empty string when absent.
+func editorAnswer(formValue map[string]interface{}, requestID string) string {
+	for name, v := range formValue {
+		if name == "answer__"+requestID {
+			return strings.TrimSpace(fmt.Sprint(v))
+		}
+	}
+	return ""
+}
+
+// splitOption splits "标题：描述" on the first full-width colon.
+func splitOption(opt string) (string, string) {
+	if idx := strings.Index(opt, "："); idx >= 0 {
+		return strings.TrimSpace(opt[:idx]), strings.TrimSpace(opt[idx+len("："):])
+	}
+	if idx := strings.Index(opt, ":"); idx >= 0 {
+		return strings.TrimSpace(opt[:idx]), strings.TrimSpace(opt[idx+len(":"):])
+	}
+	return strings.TrimSpace(opt), ""
+}
+
+// optionRow builds one selectable option row (marker button + text).
+func optionRow(i int, opt, requestID string, selected bool) map[string]interface{} {
+	title, desc := splitOption(opt)
+	value := map[string]interface{}{"kind": "option", "answer": opt, "request_id": requestID}
+	button := map[string]interface{}{
+		"tag":   "button",
+		"text":  map[string]interface{}{"tag": "plain_text", "content": "＋"},
+		"type":  "default",
+		"value": value,
+	}
+	if selected {
+		button["text"] = map[string]interface{}{"tag": "plain_text", "content": "✓"}
+		button["type"] = "primary"
+		button["disabled"] = true
+	}
+	bg := "default"
+	if selected {
+		bg = "blue"
+	}
+	return map[string]interface{}{
+		"tag":              "column_set",
+		"flex_mode":        "none",
+		"background_style": bg,
+		"columns": []interface{}{
+			map[string]interface{}{
+				"tag": "column", "width": "auto_size", "vertical_align": "center",
+				"elements": []interface{}{button},
+			},
+			map[string]interface{}{
+				"tag": "column", "width": "weighted", "weight": 1, "vertical_align": "center",
+				"elements": []interface{}{
+					map[string]interface{}{"tag": "markdown", "content": fmt.Sprintf("**%s**\n%s", title, desc)},
+				},
+			},
+		},
+	}
+}
+
+// quizCard builds the card 2.0 structure with options + editor.
+func quizCard(question string, options []string, placeholder, requestID string) map[string]interface{} {
+	elements := []interface{}{
+		map[string]interface{}{"tag": "markdown", "content": fmt.Sprintf("**%s**", question)},
+	}
+	for i, opt := range options {
+		elements = append(elements, optionRow(i, opt, requestID, false))
+	}
+	if len(options) == 0 {
+		elements = append(elements, map[string]interface{}{"tag": "markdown", "content": "无固定选项，请在下方输入。"})
+	}
+	elements = append(elements,
+		map[string]interface{}{
+			"tag":   "form",
+			"name":  "ff_form__" + requestID,
+			"elements": []interface{}{
+				map[string]interface{}{"tag": "input", "name": "answer__" + requestID, "placeholder": map[string]interface{}{"tag": "plain_text", "content": placeholder}},
+				map[string]interface{}{"tag": "button", "text": map[string]interface{}{"tag": "plain_text", "content": "提交"}, "type": "primary", "form_action_type": "submit", "name": "ff_submit__" + requestID},
+			},
+		},
+	)
+	return map[string]interface{}{
+		"schema": "2.0",
+		"config": map[string]interface{}{"wide_screen_mode": true, "update_multi": true},
+		"body":   map[string]interface{}{"elements": elements},
+	}
+}
+
+// quizCardWithResult rebuilds the card highlighting the chosen option.
+func quizCardWithResult(question string, options []string, requestID string, chosenIndex int) map[string]interface{} {
+	elements := []interface{}{
+		map[string]interface{}{"tag": "markdown", "content": fmt.Sprintf("**%s**", question)},
+	}
+	for i, opt := range options {
+		elements = append(elements, optionRow(i, opt, requestID, i == chosenIndex))
+	}
+	return map[string]interface{}{
+		"schema": "2.0",
+		"config": map[string]interface{}{"wide_screen_mode": true, "update_multi": true},
+		"body":   map[string]interface{}{"elements": elements},
+	}
+}
+
+// ask sends a quiz card and blocks until the user answers via the
+// WebSocket long-connection callback.
+func ask(cfg config, question string, options []string, placeholder string) (string, error) {
+	requestID := uuid.NewString()
+	card := quizCard(question, options, placeholder, requestID)
+	client := newClient(cfg)
+
+	// Send the interactive card.
+	bodyJSON, _ := json.Marshal(card)
+	req := larkim.NewCreateMessageReqBuilder().
+		ReceiveIdType("chat_id").
+		Body(larkim.NewCreateMessageReqBodyBuilder().
+			ReceiveId(cfg.chatID).
+			MsgType("interactive").
+			Content(string(bodyJSON)).
+			Build()).
+		Build()
+	resp, err := client.Im.V1.Message.Create(context.Background(), req)
+	if err != nil {
+		return "", fmt.Errorf("send card failed: %w", err)
+	}
+	if resp.Code != 0 {
+		return "", fmt.Errorf("send card failed: code=%d msg=%s", resp.Code, resp.Msg)
+	}
+	if resp.Data != nil && resp.Data.MessageId != nil {
+		fmt.Printf("card sent, message_id=%s\n", *resp.Data.MessageId)
+	}
+
+	// Collect the answer via the long-connection callback.
+	resultBox := make(chan string, 1)
+	eventDisp := dispatcher.NewEventDispatcher("", "")
+	eventDisp.OnP2CardActionTrigger(
+		func(ctx context.Context, e *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+			if e.Event == nil || e.Event.Action == nil {
+				return &callback.CardActionTriggerResponse{}, nil
+			}
+			// Ignore callbacks from cards sent by other requests.
+			if callbackRequestID(e.Event.Action) != requestID {
+				return &callback.CardActionTriggerResponse{}, nil
+			}
+
+			resp := &callback.CardActionTriggerResponse{
+				Toast: &callback.Toast{Type: "success", Content: "已提交"},
+			}
+			// Option click resolves immediately.
+			if v, ok := e.Event.Action.Value["kind"].(string); ok && v == "option" {
+				answer := fmt.Sprint(e.Event.Action.Value["answer"])
+				chosen := -1
+				for i, o := range options {
+					if o == answer {
+						chosen = i
+						break
+					}
+				}
+				resp.Toast.Content = "已提交：" + answer
+				resp.Card = &callback.Card{
+					Type: "raw",
+					Data: quizCardWithResult(question, options, requestID, chosen),
+				}
+				resultBox <- answer
+				return resp, nil
+			}
+			// Editor submit.
+			if len(e.Event.Action.FormValue) > 0 {
+				text := editorAnswer(e.Event.Action.FormValue, requestID)
+				if strings.TrimSpace(text) == "" {
+					resp.Toast.Type = "warning"
+					resp.Toast.Content = "请输入自定义内容后再提交"
+					return resp, nil
+				}
+				resp.Toast.Content = "已提交：" + text
+				resultBox <- text
+				return resp, nil
+			}
+			return resp, nil
+		},
+	)
+
+	wsClient := ws.NewClient(cfg.appID, cfg.appSecret,
+		ws.WithEventHandler(eventDisp),
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		if err := wsClient.Start(ctx); err != nil {
+			// On failure, downstream will timeout waiting for the answer.
+		}
+	}()
+
+	// Block until the user answers.
+	return <-resultBox, nil
+}
+
+func main() {
+	envCfg := config{
+		appID:     os.Getenv("FEISHU_APP_ID"),
+		appSecret: os.Getenv("FEISHU_APP_SECRET"),
+		chatID:    os.Getenv("FEISHU_CHAT_ID"),
+	}
+
+	rootCmd := &cobra.Command{
+		Use:   "feishu",
+		Short: "飞书消息与交互式问答 CLI",
+		Long: "将飞书作为 agent 联系用户的通道：发一次性文本/富文本消息，" +
+			"或发送一张交互式问题卡片并阻塞等待用户作答，返回答案。",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+
+	// Global flags: pinned to the root command and shared by all subcommands,
+	// so they may be placed before or after the subcommand name.
+	rootCmd.PersistentFlags().StringVarP(&envCfg.appID, "app-id", "", envCfg.appID, "飞书自建应用 App ID")
+	rootCmd.PersistentFlags().StringVarP(&envCfg.appSecret, "app-secret", "", envCfg.appSecret, "飞书自建应用 App Secret")
+	rootCmd.PersistentFlags().StringVarP(&envCfg.chatID, "chat-id", "", envCfg.chatID, "目标会话 ID")
+
+	textCmd := &cobra.Command{
+		Use:   "text",
+		Short: "发一条一次性文本（可附带图片）消息",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := resolveConfig(envCfg)
+			if err != nil {
+				return err
+			}
+			content, _ := cmd.Flags().GetString("text")
+			if content == "" {
+				return fmt.Errorf("缺少 --text")
+			}
+			imagePath, _ := cmd.Flags().GetString("image")
+			if imagePath != "" {
+				if err := sendPostMsg(cfg, content, imagePath); err != nil {
+					return err
+				}
+			} else if err := sendTextMsg(cfg, content); err != nil {
+				return err
+			}
+			fmt.Println("sent ok")
+			return nil
+		},
+	}
+	textCmd.Flags().String("text", "", "要发送的文本内容")
+	textCmd.Flags().String("image", "", "要附带的图片文件路径（可选）")
+	rootCmd.AddCommand(textCmd)
+
+	askCmd := &cobra.Command{
+		Use:   "ask",
+		Short: "发送交互式问题卡片并阻塞等待用户作答",
+		Long: "在飞书里向用户发送一张交互式问题卡片，阻塞等待用户作答，" +
+			"成功后打印答案并结束。用于 agent 需要向用户反向提问/征询意见的场景。",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := resolveConfig(envCfg)
+			if err != nil {
+				return err
+			}
+			question, _ := cmd.Flags().GetString("question")
+			if question == "" {
+				return fmt.Errorf("缺少 --question")
+			}
+			options, _ := cmd.Flags().GetStringSlice("option")
+			placeHolder, _ := cmd.Flags().GetString("free-form")
+			answer, err := ask(cfg, question, options, placeHolder)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("answer: %s\n", answer)
+			return nil
+		},
+	}
+	askCmd.Flags().String("question", "", "要询问用户的问题（必填）")
+	askCmd.Flags().StringSlice("option", nil, "固定选项，可多次传")
+	askCmd.Flags().String("free-form", "请输入答案", "输入框占位提示文案")
+	rootCmd.AddCommand(askCmd)
+
+	rootCmd.SetOut(os.Stdout)
+	if err := rootCmd.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "feishu:", err)
+		os.Exit(1)
+	}
+}
+
+// resolveConfig validates that all credentials are present.
+func resolveConfig(c config) (config, error) {
+	if c.appID == "" || c.appSecret == "" || c.chatID == "" {
+		return config{}, fmt.Errorf("缺少 App ID / App Secret / 会话 ID（可用全局 flag --app-id/--app-secret/--chat-id，或环境变量 FEISHU_*）")
+	}
+	return c, nil
+}

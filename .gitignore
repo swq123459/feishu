@@ -1,0 +1,7 @@
+# 编译产物
+/feishu
+/feishu-*
+*.exe
+
+# Go
+*.out

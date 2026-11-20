@@ -43,13 +43,13 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags netgo -o feishu.exe .
 
 ### 输出约定（面向 agent）
 
-本工具是为 AI agent 调用的，**stdout 保持干净**，只输出结果行，SDK 的所有日志（`client ready`、`connected to wss://...`、事件分发等）都被静默：
+本工具是为 AI agent 调用的，**stdout 默认保持干净**（`--log-level error`，可用的默认值），只输出结果行；SDK 日志默认不输出，仅在需要排障时通过 `--log-level info` 打开：
 
 - `text` 成功：`sent ok`
 - `ask` 成功发卡：`card sent, message_id=<id>`，用户作答后返回 `answer: <答案>`
 - 错误：`feishu: <错误信息>`（走 stderr）
 
-agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到结构化结果，无需过滤 SDK 噪音日志。
+agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到结构化结果，无需过滤 SDK 日志。
 
 ### 配置
 
@@ -60,8 +60,14 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 | `--app-id` | 飞书自建应用 App ID |
 | `--app-secret` | 飞书自建应用 App Secret |
 | `--chat-id` | 目标会话 ID |
+| `--log-level` | 日志级别 `debug/info/warn/error`（默认 `error`） |
 
-> 这三个是**全局参数**，不属于任何子命令，放在子命令前或后均可解析。
+> 这些是**全局参数**，不属于任何子命令，放在子命令前或后均可解析。
+>
+> `--log-level` 默认 `error`，因此 agent 直接调用时 stdout 只保留结果行
+> （`sent ok` / `card sent ...` / `answer:`）；排障时提高到 `info` 即可看到
+> SDK 的 `client ready`、`connected to wss://...`、`event-dispatch is ready`
+> 等日志。日志与结果一起走 stdout，未指定额外级别时（默认 `error`）不会产生噪音。
 
 ## 用法示例
 

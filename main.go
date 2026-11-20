@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
@@ -12,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	lark "github.com/larksuite/oapi-sdk-go/v3"
-	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -23,26 +23,103 @@ type config struct {
 	appID     string
 	appSecret string
 	chatID    string
+	logLevel  string
 }
 
-// silentLogger is a larkcore.Logger that drops everything, used to quiet the
-// SDK's dispatcher logger so an agent-facing CLI emits only its own output.
-type silentLogger struct{}
+// levelLogger is a larkcore.Logger whose verbosity is controlled by the CLI's
+// --log-level flag (default "error"). It forwards filtered lines to stdout,
+// so bumping the flag to info/debug reveals the SDK's traffic without forcing
+// the agent-facing default run to emit noise.
+type levelLogger struct {
+	out      *log.Logger
+	minLevel int // ordinal: debug=1 info=2 warn=3 error=4
+}
 
-func (silentLogger) Debug(context.Context, ...interface{}) {}
-func (silentLogger) Info(context.Context, ...interface{})  {}
-func (silentLogger) Warn(context.Context, ...interface{})  {}
-func (silentLogger) Error(context.Context, ...interface{}) {}
+func newLevelLogger(level string, out *log.Logger) *levelLogger {
+	min := errorOrd
+	switch strings.ToLower(level) {
+	case "debug":
+		min = debugOrd
+	case "info":
+		min = infoOrd
+	case "warn":
+		min = warnOrd
+	case "error":
+		min = errorOrd
+	}
+	return &levelLogger{out: out, minLevel: min}
+}
 
-func newClient(cfg config) *lark.Client {
+// constructDispatcher builds the event dispatcher and wires its logger to lgr.
+// NewEventDispatcher prints an "event-dispatch is ready" line synchronously
+// from an unfiltered internal logger during construction (no hook lets us
+// inject lgr before that line). When --log-level hides info, suppress that
+// one line by temporarily pointing os.Stdout at the OS null device for the
+// constructor call; otherwise it is printed and the dispatcher's logging is
+// handed over to lgr so all later event logs follow --log-level too.
+func constructDispatcher(lgr *levelLogger) *dispatcher.EventDispatcher {
+	if lgr.minLevel <= infoOrd {
+		d := dispatcher.NewEventDispatcher("", "")
+		d.Config.Logger = lgr
+		return d
+	}
+	stdout := os.Stdout
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		// The redirect (and thus one info line) is best-effort; still return a
+		// dispatcher wired to lgr so the program keeps working.
+		d := dispatcher.NewEventDispatcher("", "")
+		d.Config.Logger = lgr
+		return d
+	}
+	os.Stdout = null
+	d := dispatcher.NewEventDispatcher("", "")
+	os.Stdout = stdout
+	_ = null.Close()
+	d.Config.Logger = lgr
+	return d
+}
+
+const (
+	debugOrd = 1
+	infoOrd  = 2
+	warnOrd  = 3
+	errorOrd = 4
+)
+
+func (l *levelLogger) Debug(_ context.Context, args ...interface{}) {
+	if l.minLevel <= debugOrd {
+		l.out.Print(append([]interface{}{"[DEBUG] "}, args...))
+	}
+}
+
+func (l *levelLogger) Info(_ context.Context, args ...interface{}) {
+	if l.minLevel <= infoOrd {
+		l.out.Print(append([]interface{}{"[INFO] "}, args...))
+	}
+}
+
+func (l *levelLogger) Warn(_ context.Context, args ...interface{}) {
+	if l.minLevel <= warnOrd {
+		l.out.Print(append([]interface{}{"[WARN] "}, args...))
+	}
+}
+
+func (l *levelLogger) Error(_ context.Context, args ...interface{}) {
+	if l.minLevel <= errorOrd {
+		l.out.Print(append([]interface{}{"[ERROR] "}, args...))
+	}
+}
+
+func newClient(cfg config, lg *levelLogger) *lark.Client {
 	return lark.NewClient(cfg.appID, cfg.appSecret,
-		lark.WithLogLevel(larkcore.LogLevelError),
+		lark.WithLogger(lg),
 	)
 }
 
 // sendTextMsg sends a plain-text message via the SDK (token handled internally).
-func sendTextMsg(cfg config, content string) error {
-	client := newClient(cfg)
+func sendTextMsg(cfg config, lgr *levelLogger, content string) error {
+	client := newClient(cfg, lgr)
 	textBody, _ := json.Marshal(map[string]string{"text": content})
 	req := larkim.NewCreateMessageReqBuilder().
 		ReceiveIdType("chat_id").
@@ -63,8 +140,8 @@ func sendTextMsg(cfg config, content string) error {
 }
 
 // sendPostMsg sends a rich-text (post) message, optionally with an image.
-func sendPostMsg(cfg config, content, imagePath string) error {
-	client := newClient(cfg)
+func sendPostMsg(cfg config, lgr *levelLogger, content, imagePath string) error {
+	client := newClient(cfg, lgr)
 
 	elements := []map[string]interface{}{{"tag": "text", "text": content}}
 
@@ -225,8 +302,8 @@ func quizCard(question string, options []string, placeholder, requestID string) 
 	}
 	elements = append(elements,
 		map[string]interface{}{
-			"tag":   "form",
-			"name":  "ff_form__" + requestID,
+			"tag":  "form",
+			"name": "ff_form__" + requestID,
 			"elements": []interface{}{
 				map[string]interface{}{"tag": "input", "name": "answer__" + requestID, "placeholder": map[string]interface{}{"tag": "plain_text", "content": placeholder}},
 				map[string]interface{}{"tag": "button", "text": map[string]interface{}{"tag": "plain_text", "content": "提交"}, "type": "primary", "form_action_type": "submit", "name": "ff_submit__" + requestID},
@@ -257,10 +334,10 @@ func quizCardWithResult(question string, options []string, requestID string, cho
 
 // ask sends a quiz card and blocks until the user answers via the
 // WebSocket long-connection callback.
-func ask(cfg config, question string, options []string, placeholder string) (string, error) {
+func ask(cfg config, lgr *levelLogger, question string, options []string, placeholder string) (string, error) {
 	requestID := uuid.NewString()
 	card := quizCard(question, options, placeholder, requestID)
-	client := newClient(cfg)
+	client := newClient(cfg, lgr)
 
 	// Send the interactive card.
 	bodyJSON, _ := json.Marshal(card)
@@ -294,21 +371,13 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 		default:
 		}
 	}
-	// The SDK's NewEventDispatcher hard-codes an unfiltered logger and prints
-	// "event-dispatch is ready" during construction. Swap os.Stdout to a
-	// discard writer just for that call so an agent-facing CLI emits nothing
-	// but its own answer line, then restore it and replace the dispatcher's
-	// logger with a silent one so no later event logs leak either.
-	stdout := os.Stdout
-	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		return "", err
-	}
-	os.Stdout = null
-	eventDisp := dispatcher.NewEventDispatcher("", "")
-	eventDisp.Config.Logger = silentLogger{}
-	os.Stdout = stdout
-	_ = null.Close()
+	// NewEventDispatcher prints an "event-dispatch is ready" line synchronously
+	// from an unfiltered internal logger during construction (no hook allows
+	// injecting our levelLogger before that line is emitted). Suppress it only
+	// when --log-level hides info, by temporarily pointing os.Stdout at the
+	// OS null device for that single constructor call, then restore it. All
+	// subsequent dispatcher logging goes through our levelLogger.
+	eventDisp := constructDispatcher(lgr)
 	eventDisp.OnP2CardActionTrigger(
 		func(ctx context.Context, e *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
 			if e.Event == nil || e.Event.Action == nil {
@@ -358,7 +427,7 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 
 	wsClient := ws.NewClient(cfg.appID, cfg.appSecret,
 		ws.WithEventHandler(eventDisp),
-		ws.WithLogLevel(larkcore.LogLevelError),
+		ws.WithLogger(lgr),
 	)
 	wsCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -388,6 +457,7 @@ func main() {
 	rootCmd.PersistentFlags().StringVar(&cfg.appID, "app-id", "", "飞书自建应用 App ID")
 	rootCmd.PersistentFlags().StringVar(&cfg.appSecret, "app-secret", "", "飞书自建应用 App Secret")
 	rootCmd.PersistentFlags().StringVar(&cfg.chatID, "chat-id", "", "目标会话 ID")
+	rootCmd.PersistentFlags().StringVar(&cfg.logLevel, "log-level", "error", "日志级别：debug/info/warn/error（默认 error）")
 
 	textCmd := &cobra.Command{
 		Use:   "text",
@@ -396,16 +466,17 @@ func main() {
 			if err := validateConfig(&cfg); err != nil {
 				return err
 			}
+			lgr := newLevelLogger(cfg.logLevel, log.New(os.Stdout, "", log.LstdFlags))
 			content, _ := cmd.Flags().GetString("text")
 			if content == "" {
 				return fmt.Errorf("缺少 --text")
 			}
 			imagePath, _ := cmd.Flags().GetString("image")
 			if imagePath != "" {
-				if err := sendPostMsg(cfg, content, imagePath); err != nil {
+				if err := sendPostMsg(cfg, lgr, content, imagePath); err != nil {
 					return err
 				}
-			} else if err := sendTextMsg(cfg, content); err != nil {
+			} else if err := sendTextMsg(cfg, lgr, content); err != nil {
 				return err
 			}
 			fmt.Println("sent ok")
@@ -425,13 +496,14 @@ func main() {
 			if err := validateConfig(&cfg); err != nil {
 				return err
 			}
+			lgr := newLevelLogger(cfg.logLevel, log.New(os.Stdout, "", log.LstdFlags))
 			question, _ := cmd.Flags().GetString("question")
 			if question == "" {
 				return fmt.Errorf("缺少 --question")
 			}
 			options, _ := cmd.Flags().GetStringSlice("option")
 			placeHolder, _ := cmd.Flags().GetString("free-form")
-			answer, err := ask(cfg, question, options, placeHolder)
+			answer, err := ask(cfg, lgr, question, options, placeHolder)
 			if err != nil {
 				return err
 			}

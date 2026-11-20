@@ -17,7 +17,8 @@
 | 无 .venv / pip / 系统 Python 依赖 | 原生编译，无 shebang / 解释器问题 |
 | 官方 API 支持 + 长连接回调 | 官方 `larksuite/oapi-sdk-go`，内置 WS 长连接卡片事件 |
 
-> Python 版（`<home>/feishu`）以此为蓝本，功能 1:1 移植。
+> 本仓库是这份 CLI 的 Go 自包含移植，功能与原始脚本 1:1 对齐，但无需任何
+> 解释器 / 虚拟环境 / 网络安装，编译出的单文件静态二进制在任何环境直接运行。
 
 ## 快速开始
 
@@ -77,10 +78,10 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 
 ```bash
 # 全局参数 + 子命令（推荐）
-./feishu --app-id AA --app-secret SS --chat-id CC text --text '任务已完成'
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> text --text '任务已完成'
 
 # 附带图片
-./feishu --app-id AA --app-secret SS --chat-id CC text --text '结果截图' --image /path/pic.png
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> text --text '结果截图' --image /path/pic.png
 ```
 
 ### ask —— 提问并等待用户返回
@@ -89,14 +90,14 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 
 ```bash
 # 给固定选项，用户可点选
-./feishu --app-id AA --app-secret SS --chat-id CC ask \
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> ask \
   --question '你倾向用哪种方案？' \
   --option '方案A：改动小' \
   --option '方案B：性能好' \
   --option '方案C：可维护'
 
 # 纯开放题（不传 --option），用户自由输入
-./feishu --app-id AA --app-secret SS --chat-id CC ask --question '请描述你遇到的问题'
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> ask --question '请描述你遇到的问题'
 ```
 
 ### 交互行为

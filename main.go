@@ -357,7 +357,7 @@ func ask(cfg config, lgr *levelLogger, question string, options []string, placeh
 		return "", fmt.Errorf("send card failed: code=%d msg=%s", resp.Code, resp.Msg)
 	}
 	if resp.Data != nil && resp.Data.MessageId != nil {
-		fmt.Printf("card sent, message_id=%s\n", *resp.Data.MessageId)
+		lgr.Info(context.Background(), "card sent, message_id="+*resp.Data.MessageId)
 	}
 
 	// Collect the answer via the long-connection callback. Buffered so a

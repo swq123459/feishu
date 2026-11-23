@@ -511,7 +511,7 @@ func main() {
 			if question == "" {
 				return fmt.Errorf("缺少 --question")
 			}
-			options, _ := cmd.Flags().GetStringSlice("option")
+			options, _ := cmd.Flags().GetStringArray("option")
 			placeHolder, _ := cmd.Flags().GetString("free-form")
 			answer, err := ask(cfg, question, options, placeHolder)
 			if err != nil {

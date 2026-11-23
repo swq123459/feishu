@@ -522,7 +522,7 @@ func main() {
 		},
 	}
 	askCmd.Flags().String("question", "", "要询问用户的问题（必填）")
-	askCmd.Flags().StringSlice("option", nil, "固定选项，可多次传")
+	askCmd.Flags().StringArray("option", nil, "固定选项，可多次传（内容含逗号也可）")
 	askCmd.Flags().String("free-form", "请输入答案", "输入框占位提示文案")
 	rootCmd.AddCommand(askCmd)
 

@@ -453,9 +453,9 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 
 func main() {
 	rootCmd := &cobra.Command{
-		Use:   "feishu",
+		Use:               "feishu",
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
-		Short: "飞书消息与交互式问答 CLI",
+		Short:             "飞书消息与交互式问答 CLI",
 		Long: "将飞书作为 agent 联系用户的通道：发一次性文本/富文本消息，" +
 			"或发送一张交互式问题卡片并阻塞等待用户作答，返回答案。",
 		SilenceUsage:  true,
@@ -470,9 +470,11 @@ func main() {
 	rootCmd.PersistentFlags().StringVar(&cfg.chatID, "chat-id", "", "目标会话 ID")
 	rootCmd.PersistentFlags().StringVar(&cfg.logLevel, "log-level", "error", "日志级别：debug/info/warn/error（默认 error）")
 
-	textCmd := &cobra.Command{
-		Use:   "text",
-		Short: "发一条一次性文本（可附带图片）消息",
+	messageCmd := &cobra.Command{
+		Use:   "message",
+		Short: "发一条一次性消息（文本正文，可附带图片）",
+		Long: "发一条一次性消息给用户：默认发送纯文本，" +
+			"传 --image 时改为发送富文本（post）并把图片附在文本之后。",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateConfig(&cfg); err != nil {
 				return err
@@ -494,9 +496,9 @@ func main() {
 			return nil
 		},
 	}
-	textCmd.Flags().String("text", "", "要发送的文本内容")
-	textCmd.Flags().String("image", "", "要附带的图片文件路径（可选）")
-	rootCmd.AddCommand(textCmd)
+	messageCmd.Flags().String("text", "", "消息正文（必填）")
+	messageCmd.Flags().String("image", "", "要附带的图片文件路径（可选）")
+	rootCmd.AddCommand(messageCmd)
 
 	askCmd := &cobra.Command{
 		Use:   "ask",

@@ -5,7 +5,7 @@
 
 它是 agent 与用户之间交互的桥梁，贯穿整个 agent 工作流：
 
-- `feishu text` —— 发一条**一次性**信息给用户（纯文本，可带图片）。
+- `feishu message` —— 发一条**一次性**信息给用户（文本正文，可附带图片）。
 - `feishu ask` —— **询问用户并阻塞等待用户返回答案**（飞书交互卡片 + 长连接回调）。
 
 ## 为什么是 Go
@@ -46,7 +46,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags netgo -o feishu.exe .
 
 本工具是为 AI agent 调用的，**stdout 默认保持干净**（`--log-level error`，可用的默认值），只输出结果行；SDK 日志默认不输出，仅在需要排障时通过 `--log-level info` 打开：
 
-- `text` 成功：`sent ok`
+- `message` 成功：`sent ok`
 - `ask` 成功发卡：`card sent, message_id=<id>`，用户作答后返回 `answer: <答案>`
 - 错误：`feishu: <错误信息>`（走 stderr）
 
@@ -72,16 +72,16 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 
 ## 用法示例
 
-### text —— 发一次性通知
+### message —— 发一次性通知
 
 **发送即完成，不等待回复。** 成功打印 `sent ok`。
 
 ```bash
 # 全局参数 + 子命令（推荐）
-./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> text --text '任务已完成'
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message --text '任务已完成'
 
 # 附带图片
-./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> text --text '结果截图' --image /path/pic.png
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message --text '结果截图' --image /path/pic.png
 ```
 
 ### ask —— 提问并等待用户返回
@@ -118,7 +118,7 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 ## 使用约定（agent 场景）
 
 - 需要用户做决定 / 反向提问 → 用 `ask`，拿到 `answer:` 即用户的答复。
-- 只需单方向通知、无需回复 → 用 `text`。
+- 只需单方向通知、无需回复 → 用 `message`。
 - `ask` 会阻塞直到用户作答才返回，超时由宿主 agent 调用时自带控制。
 
 ## 多卡片隔离
@@ -137,7 +137,7 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 
 > 未配置长连接或未订阅该事件时，用户点击不会有回调，`ask` 会一直等待下去，需由宿主 agent 从外部中断。
 
-`feishu text` 不依赖长连接配置，可直接使用。
+`feishu message` 不依赖长连接配置，可直接使用。
 
 ## 技术栈
 

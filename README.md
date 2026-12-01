@@ -1,4 +1,4 @@
-# feishu-go
+# feishu
 
 飞书（Feishu/Lark）消息与交互式问答 CLI。用 **Go + 官方 `oapi-sdk-go`** 重写的「自带电池」工具：
 在任意环境（离线、容器、多平台）直接调用，**零安装、零网络、不依赖 venv/pip**。
@@ -22,7 +22,22 @@
 
 ## 快速开始
 
-### 构建
+### 下载预编译二进制（推荐）
+
+到 [Releases](https://github.com/swq123459/feishu/releases) 下载对应平台归档，解压即用，无需 Go 环境：
+
+```bash
+# linux/amd64（arm64、darwin、windows 同理，文件名对应替换）
+tar -xzf feishu.linux-amd64.tar.gz
+./feishu --version
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message --text '你好'
+```
+
+每个 release 附带 `checksums.txt`，可用 `sha256sum -c` 校验完整性。
+
+可用平台：`linux/amd64`、`linux/arm64`、`darwin/amd64`、`darwin/arm64`、`windows/amd64`、`windows/arm64`。
+
+### 从源码构建
 
 需要 Go 1.22+（含 spf13/cobra、Google uuid、larksuite oapi-sdk）。
 
@@ -39,6 +54,18 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags netgo -o feishu-linux-amd64
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -tags netgo -o feishu-linux-arm64 .    # RK3588 等
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags netgo -o feishu.exe .
 ```
+
+### 打发布包
+
+`build-release.sh` 一次交叉编译全部平台并打成 release 归档（`dist/` 下，附 `checksums.txt`）：
+
+```bash
+./build-release.sh                          # 全部默认平台
+PLATFORMS="linux/amd64" ./build-release.sh  # 只出单个平台
+VERSION=v0.1.0 ./build-release.sh           # 指定版本号（默认取 git describe）
+```
+
+产物命名：`feishu.<goos>-<goarch>.tar.gz`（Windows 为 `.zip`）。
 
 产物为自包含单文件，拷到目标环境直接运行。
 

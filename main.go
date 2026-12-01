@@ -35,6 +35,10 @@ type levelLogger struct {
 	minLevel int // ordinal: debug=1 info=2 warn=3 error=4
 }
 
+// version is injected at build time via -ldflags "-X main.version=...";
+// it stays "dev" for a plain `go build`.
+var version = "dev"
+
 // appLogger is the process-wide SDK logger. Its verbosity is set once from
 // the --log-level flag at startup (setLogLevel); every lark/ws/dispatcher
 // surface references it directly instead of threading it through call sites.
@@ -454,6 +458,7 @@ func ask(cfg config, question string, options []string, placeholder string) (str
 func main() {
 	rootCmd := &cobra.Command{
 		Use:               "feishu",
+		Version:           version,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 		Short:             "飞书消息与交互式问答 CLI",
 		Long: "将飞书作为 agent 联系用户的通道：发一次性文本/富文本消息，" +

@@ -54,21 +54,16 @@ for platform in $PLATFORMS; do
 		-o "$STAGE_DIR/$bin" \
 		.
 
-	cp README.md "$STAGE_DIR/"
-	if [ -f LICENSE ]; then
-		cp LICENSE "$STAGE_DIR/"
-	fi
-
 	name="$BINARY.$os-$arch"
 	if [ "$os" = "windows" ]; then
 		if ! command -v zip >/dev/null 2>&1; then
 			echo "error: zip not found, needed for the windows archive" >&2
 			exit 1
 		fi
-		(cd "$STAGE_DIR" && zip -q -r "$OLDPWD/$DIST_DIR/$name.zip" .)
+		(cd "$STAGE_DIR" && zip -q "$OLDPWD/$DIST_DIR/$name.zip" "$bin")
 		archives+=("$DIST_DIR/$name.zip")
 	else
-		tar "${TAR_OWNER[@]}" -czf "$DIST_DIR/$name.tar.gz" -C "$STAGE_DIR" .
+		tar "${TAR_OWNER[@]}" -czf "$DIST_DIR/$name.tar.gz" -C "$STAGE_DIR" "./$bin"
 		archives+=("$DIST_DIR/$name.tar.gz")
 	fi
 done

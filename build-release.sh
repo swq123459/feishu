@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 
 BINARY="feishu"
 DIST_DIR="dist"
-PLATFORMS="${PLATFORMS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64}"
+PLATFORMS="${PLATFORMS:-linux/amd64 linux/arm64 windows/amd64 windows/arm64}"
 VERSION="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
 
 if ! command -v go >/dev/null 2>&1; then

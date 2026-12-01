@@ -27,7 +27,7 @@
 到 [Releases](https://github.com/swq123459/feishu/releases) 下载对应平台归档，解压即用，无需 Go 环境：
 
 ```bash
-# linux/amd64（arm64、darwin、windows 同理，文件名对应替换）
+# linux/amd64（arm64、windows 同理，文件名对应替换）
 tar -xzf feishu.linux-amd64.tar.gz
 ./feishu --version
 ./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message --text '你好'
@@ -35,7 +35,7 @@ tar -xzf feishu.linux-amd64.tar.gz
 
 每个 release 附带 `checksums.txt`，可用 `sha256sum -c` 校验完整性。
 
-可用平台：`linux/amd64`、`linux/arm64`、`darwin/amd64`、`darwin/arm64`、`windows/amd64`、`windows/arm64`。
+可用平台：`linux/amd64`、`linux/arm64`、`windows/amd64`、`windows/arm64`。
 
 ### 从源码构建
 

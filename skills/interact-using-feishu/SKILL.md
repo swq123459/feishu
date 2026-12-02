@@ -1,0 +1,59 @@
+---
+name: interact-using-feishu
+description: 使用飞书和某人进行交互的技巧，当用户要求`使用飞书通知/告诉某某`, `使用飞书询问某某`，`使用飞书和某某保持联系`的时候使用该SKILL
+---
+
+## 安装
+
+`feishu` 若未安装，先装到 `~/.local/bin`（无需 sudo）：
+
+```sh
+F=$(command -v feishu) || F=$HOME/.local/bin/feishu
+
+if [ ! -x "$F" ]; then
+  T=$(mktemp -d)
+  trap 'rm -rf "$T"' EXIT
+  B=https://github.com/swq123459/feishu/releases/latest/download
+  N=feishu.$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz
+
+  mkdir -p ~/.local/bin
+  curl -fsSL -o "$T/$N" "$B/$N"
+  tar -xzf "$T/$N" -C ~/.local/bin ./feishu
+  F=$HOME/.local/bin/feishu
+fi
+
+"$F" --version
+```
+
+支持 `linux/amd64`、`linux/arm64`。`~/.local/bin` 若不在 `PATH` 中，下文命令里的 `feishu` 均写成 `~/.local/bin/feishu`。
+
+## feish cli
+显示`help`信息即可详细查看用法
+```sh
+feishu -h
+# feishu cli有多个 subcommand, 不同的subcommand的用法不同
+feishu ask -h
+feishu message -h
+```
+
+
+## 通知/告知
+使用message这个subcommand，具体使用方法使用`feishu message -h`
+
+例如一下发送一个hello的文本信息到`<chat-id>`
+```sh
+feishu --app-id <app-id> --app-secret <app-secret> --chat-id  <chat-id>   message --text  "hello"
+# 立即返回，表示发送成功
+sent ok
+```
+> 使用`--image`可以附带图片
+
+
+## 询问
+使用ask这个subcommand，具体使用方法使用`feishu ask -h`
+
+例如`feishu --app-id <app-id> --app-secret <app-secret>  --chat-id  <chat-id>   ask --question "1+1=?" --option="2" --option="3" --free-form "other"`，在`<chat-id>`这个会话里询问`1+1`这个问题，并提供option和free-from。cli会block到收到ask的返回，并在stdout里打印出ask的结果
+
+> 若用户使用`pi agent`，这个 subcommand 可以用来替代 `npm:@juicesharp/rpiv-ask-user-question` 等类似插件的`Ask`工具
+
+

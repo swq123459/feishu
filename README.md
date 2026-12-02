@@ -37,6 +37,11 @@ tar -xzf feishu.linux-amd64.tar.gz
 
 可用平台：`linux/amd64`、`linux/arm64`、`windows/amd64`、`windows/arm64`。
 
+### 使用SKILL
+```sh
+npx -y skills add swq123459/feishu --skill interact-using-feishu
+````
+
 ### 从源码构建
 
 需要 Go 1.22+（含 spf13/cobra、Google uuid、larksuite oapi-sdk）。

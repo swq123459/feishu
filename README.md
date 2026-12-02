@@ -1,24 +1,12 @@
 # feishu
 
-飞书（Feishu/Lark）消息与交互式问答 CLI。用 **Go + 官方 `oapi-sdk-go`** 重写的「自带电池」工具：
-在任意环境（离线、容器、多平台）直接调用，**零安装、零网络、不依赖 venv/pip**。
+飞书（Feishu/Lark）消息与交互式问答 CLI。单文件静态二进制，
+在任意环境（离线、容器、多平台）拷过去即可直接调用，**零安装、零网络依赖**。
 
 它是 agent 与用户之间交互的桥梁，贯穿整个 agent 工作流：
 
 - `feishu message` —— 发一条**一次性**信息给用户（文本正文，可附带图片）。
 - `feishu ask` —— **询问用户并阻塞等待用户返回答案**（飞书交互卡片 + 长连接回调）。
-
-## 为什么是 Go
-
-| 需求 | 方案 |
-|------|------|
-| 离线 / 容器 / 跨环境直接调用 | `go build` 生成**单文件静态二进制**，内嵌运行时与全部依赖 |
-| 多平台分发（RK3588 arm64 / Windows / Linux） | Go **交叉编译**，一条命令出多平台产物 |
-| 无 .venv / pip / 系统 Python 依赖 | 原生编译，无 shebang / 解释器问题 |
-| 官方 API 支持 + 长连接回调 | 官方 `larksuite/oapi-sdk-go`，内置 WS 长连接卡片事件 |
-
-> 本仓库是这份 CLI 的 Go 自包含移植，功能与原始脚本 1:1 对齐，但无需任何
-> 解释器 / 虚拟环境 / 网络安装，编译出的单文件静态二进制在任何环境直接运行。
 
 ## 快速开始
 
@@ -39,8 +27,22 @@ tar -xzf feishu.linux-amd64.tar.gz
 
 ### 使用SKILL
 ```sh
-npx -y skills add swq123459/feishu --skill interact-using-feishu
+npx -y skills add swq123459/feishu --skill interact-using-feishu -g
 ````
+
+try
+```
+参考skill (npx -y skills add swq123459/feishu --skill interact-using-feishu -g), 使用飞书和我联系，联系方式
+```json
+{
+    "me": {
+        "app-id": "<APP_ID>",
+        "app-secret": "<APP_SECRET>",
+        "chat-id": "<CHAT_ID>"
+    }
+}
+```
+```
 
 ### 从源码构建
 
@@ -173,7 +175,6 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 
 ## 技术栈
 
-- 语言 / 编译：Go 1.22+，`go build` 单文件静态二进制
 - CLI：`github.com/spf13/cobra`（子命令 + 持久化全局参数）
 - 飞书 SDK：`github.com/larksuite/oapi-sdk-go/v3`（官方，内置令牌管理与 WS 长连接）
 - UUID：`github.com/google/uuid`

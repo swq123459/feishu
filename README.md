@@ -5,7 +5,8 @@
 
 它是 agent 与用户之间交互的桥梁，贯穿整个 agent 工作流：
 
-- `feishu message` —— 发一条**一次性**信息给用户（文本正文，可附带图片）。
+- `feishu message` —— 发一条**一次性**纯文本信息给用户（可附带图片）。
+- `feishu message_markdown` —— 以卡片 2.0 发一条 markdown 消息，完整渲染，排版由内容自身决定。
 - `feishu ask` —— **询问用户并阻塞等待用户返回答案**（飞书交互卡片 + 长连接回调）。
 
 ## 快速开始
@@ -116,6 +117,19 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 
 # 附带图片
 ./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message --text '结果截图' --image /path/pic.png
+```
+
+`--text` 必填。只需要纯文本时用这个子命令；需要 markdown 渲染（表格、代码块等）时用 `message_markdown`。
+
+### message_markdown —— 以卡片 2.0 发 markdown
+
+正文放进卡片 2.0 的 `markdown` 组件，支持标题、表格、代码块、分割线等完整语法。
+只有一个参数 `--content`，排版完全由内容自身决定。
+**不支持图片**（卡片只接受已上传的 `image_key`，不认本地路径与 URL）；需要带图请用 `message --image`。
+
+```bash
+./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message_markdown \
+  --content $'# 部署完成\n\n| 服务 | 版本 |\n| --- | --- |\n| api | v1.2.3 |\n\n```go\nfmt.Println("hi")\n```'
 ```
 
 ### ask —— 提问并等待用户返回

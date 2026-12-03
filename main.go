@@ -153,7 +153,8 @@ func sendTextMsg(cfg config, content string) error {
 	return nil
 }
 
-// sendPostMsg sends a rich-text (post) message, optionally with an image.
+// sendPostMsg sends a plain-text post message, optionally followed by an
+// image. Only used when an image has to be attached to a text body.
 func sendPostMsg(cfg config, content, imagePath string) error {
 	client := newClient(cfg)
 
@@ -192,6 +193,45 @@ func sendPostMsg(cfg config, content, imagePath string) error {
 		return fmt.Errorf("send post failed: code=%d msg=%s", resp.Code, resp.Msg)
 	}
 	return nil
+}
+
+// sendCardMsg sends an interactive message (card JSON, schema 2.0).
+func sendCardMsg(cfg config, card interface{}) error {
+	client := newClient(cfg)
+	bodyJSON, _ := json.Marshal(card)
+	req := larkim.NewCreateMessageReqBuilder().
+		ReceiveIdType("chat_id").
+		Body(larkim.NewCreateMessageReqBodyBuilder().
+			ReceiveId(cfg.chatID).
+			MsgType("interactive").
+			Content(string(bodyJSON)).
+			Build()).
+		Build()
+	resp, err := client.Im.V1.Message.Create(context.Background(), req)
+	if err != nil {
+		return fmt.Errorf("send card failed: %w", err)
+	}
+	if resp.Code != 0 {
+		return fmt.Errorf("send card failed: code=%d msg=%s", resp.Code, resp.Msg)
+	}
+	if resp.Data != nil && resp.Data.MessageId != nil {
+		appLogger.Info(context.Background(), "card sent, message_id="+*resp.Data.MessageId)
+	}
+	return nil
+}
+
+// markdownCard builds a card 2.0 message whose body is a single markdown
+// component. Layout is entirely up to the caller's markdown content.
+func markdownCard(content string) map[string]interface{} {
+	return map[string]interface{}{
+		"schema": "2.0",
+		"config": map[string]interface{}{"wide_screen_mode": true, "update_multi": true},
+		"body": map[string]interface{}{
+			"elements": []interface{}{
+				map[string]interface{}{"tag": "markdown", "content": content},
+			},
+		},
+	}
 }
 
 // uploadImage uploads an image via the SDK and returns its image_key.
@@ -350,28 +390,10 @@ func quizCardWithResult(question string, options []string, requestID string, cho
 // WebSocket long-connection callback.
 func ask(cfg config, question string, options []string, placeholder string) (string, error) {
 	requestID := uuid.NewString()
-	card := quizCard(question, options, placeholder, requestID)
-	client := newClient(cfg)
 
 	// Send the interactive card.
-	bodyJSON, _ := json.Marshal(card)
-	req := larkim.NewCreateMessageReqBuilder().
-		ReceiveIdType("chat_id").
-		Body(larkim.NewCreateMessageReqBodyBuilder().
-			ReceiveId(cfg.chatID).
-			MsgType("interactive").
-			Content(string(bodyJSON)).
-			Build()).
-		Build()
-	resp, err := client.Im.V1.Message.Create(context.Background(), req)
-	if err != nil {
-		return "", fmt.Errorf("send card failed: %w", err)
-	}
-	if resp.Code != 0 {
-		return "", fmt.Errorf("send card failed: code=%d msg=%s", resp.Code, resp.Msg)
-	}
-	if resp.Data != nil && resp.Data.MessageId != nil {
-		appLogger.Info(context.Background(), "card sent, message_id="+*resp.Data.MessageId)
+	if err := sendCardMsg(cfg, quizCard(question, options, placeholder, requestID)); err != nil {
+		return "", err
 	}
 
 	// Collect the answer via the long-connection callback. Buffered so a
@@ -477,24 +499,27 @@ func main() {
 
 	messageCmd := &cobra.Command{
 		Use:   "message",
-		Short: "发一条一次性消息（文本正文，可附带图片）",
-		Long: "发一条一次性消息给用户：默认发送纯文本，" +
-			"传 --image 时改为发送富文本（post）并把图片附在文本之后。",
+		Short: "发一条一次性纯文本消息（可附带图片）",
+		Long: "发一条一次性纯文本消息给用户：--text 为正文，--image 存在的图片附在正文之后。" +
+			"需要 markdown 渲染时改用 message_markdown 子命令。",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateConfig(&cfg); err != nil {
 				return err
 			}
 			setLogLevel(cfg.logLevel)
-			content, _ := cmd.Flags().GetString("text")
-			if content == "" {
+			text, _ := cmd.Flags().GetString("text")
+			if text == "" {
 				return fmt.Errorf("缺少 --text")
 			}
 			imagePath, _ := cmd.Flags().GetString("image")
+
+			var err error
 			if imagePath != "" {
-				if err := sendPostMsg(cfg, content, imagePath); err != nil {
-					return err
-				}
-			} else if err := sendTextMsg(cfg, content); err != nil {
+				err = sendPostMsg(cfg, text, imagePath)
+			} else {
+				err = sendTextMsg(cfg, text)
+			}
+			if err != nil {
 				return err
 			}
 			fmt.Println("sent ok")
@@ -504,6 +529,32 @@ func main() {
 	messageCmd.Flags().String("text", "", "消息正文（必填）")
 	messageCmd.Flags().String("image", "", "要附带的图片文件路径（可选）")
 	rootCmd.AddCommand(messageCmd)
+
+	markdownCmd := &cobra.Command{
+		Use:   "message_markdown",
+		Short: "以卡片 2.0 发一条 markdown 消息",
+		Long: "以卡片 2.0 结构发送消息，正文为卡片内置 markdown 组件，" +
+			"支持标题、表格、代码块、分割线等完整语法。排版完全由 --content 自身决定。\n\n" +
+			"注意：本子命令无法发送图片（卡片只接受已上传的 image_key，不认本地路径与 URL）；" +
+			"需要带图请用 message 子命令的 --image。",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateConfig(&cfg); err != nil {
+				return err
+			}
+			setLogLevel(cfg.logLevel)
+			content, _ := cmd.Flags().GetString("content")
+			if strings.TrimSpace(content) == "" {
+				return fmt.Errorf("缺少 --content")
+			}
+			if err := sendCardMsg(cfg, markdownCard(content)); err != nil {
+				return err
+			}
+			fmt.Println("sent ok")
+			return nil
+		},
+	}
+	markdownCmd.Flags().String("content", "", "markdown 正文（必填）")
+	rootCmd.AddCommand(markdownCmd)
 
 	askCmd := &cobra.Command{
 		Use:   "ask",

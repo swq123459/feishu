@@ -34,19 +34,27 @@ feishu -h
 # feishu cli有多个 subcommand, 不同的subcommand的用法不同
 feishu ask -h
 feishu message -h
+feishu message_markdown -h
 ```
 
 
 ## 通知/告知
 使用message这个subcommand，具体使用方法使用`feishu message -h`
 
-例如一下发送一个hello的文本信息到`<chat-id>`
+例如以下发送一个hello的文本信息到`<chat-id>`
 ```sh
 feishu --app-id <app-id> --app-secret <app-secret> --chat-id  <chat-id>   message --text  "hello"
-# 立即返回，表示发送成功
-sent ok
+# 立即返回(sent ok)，表示发送成功
 ```
-> 使用`--image`可以附带图片
+若通知的消息含有大段代码块，表格，请使用 `message_markdown` subcommand 将内容编排成markdown字符串并发送，具体使用方法使用`feishu message -h`
+
+例如以下发送一个表格和代码块的markdown信息到`<chat-id>`
+```sh
+feishu --app-id <app-id> --app-secret <app-secret> --chat-id <chat-id> message_markdown \
+  --content $'# 部署完成\n\n| 服务 | 版本 |\n| --- | --- |\n| api | v1.2.3 |\n\n```go\nfmt.Println("hi")\n```'
+```
+
+*注意: `message_markdown` **无法发图**，需要带图就用`feishu message --image`*
 
 
 ## 询问

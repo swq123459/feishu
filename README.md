@@ -8,6 +8,7 @@
 - `feishu message` —— 发一条**一次性**纯文本信息给用户（可附带图片）。
 - `feishu message_markdown` —— 以卡片 2.0 发一条 markdown 消息，完整渲染，排版由内容自身决定。
 - `feishu ask` —— **询问用户并阻塞等待用户返回答案**（飞书交互卡片 + 长连接回调）。
+- `feishu version` —— 打印当前版本号（纯本地，不访问网络）。
 
 ## 快速开始
 
@@ -18,7 +19,7 @@
 ```bash
 # linux/amd64（arm64、windows 同理，文件名对应替换）
 tar -xzf feishu.linux-amd64.tar.gz
-./feishu --version
+./feishu version
 ./feishu --app-id <APP_ID> --app-secret <APP_SECRET> --chat-id <CHAT_ID> message --text '你好'
 ```
 
@@ -166,8 +167,34 @@ agent 只需解析上述固定前缀（如 `answer:` 后的内容）即可拿到
 ## 使用约定（agent 场景）
 
 - 需要用户做决定 / 反向提问 → 用 `ask`，拿到 `answer:` 即用户的答复。
-- 只需单方向通知、无需回复 → 用 `message`。
+- 只需单方向通知、无需回复 → 用 `message`；内容含表格/代码块 → 用 `message_markdown`。
 - `ask` 会阻塞直到用户作答才返回，超时由宿主 agent 调用时自带控制。
+
+## 版本
+
+```bash
+feishu version      # 裸版本号，如 v0.2.0（源码直编时为 dev）
+feishu --version    # 同 cobra 默认格式：feishu version v0.2.0
+```
+
+`version` 是纯本地命令，**不访问网络**，因此可在离线、容器、内网环境随意调用。
+版本号由 `build-release.sh` 在编译时通过 `-ldflags "-X main.version=..."` 注入，
+源码里的零值 `dev` 只在直接 `go build` 时出现。默认取 `git describe --tags`，也可显式指定：
+
+```bash
+VERSION=v0.2.0 ./build-release.sh
+```
+
+是否有新版本由**调用方**决定。当前发布在 GitHub Releases，探测最新 tag 只需读
+`/releases/latest` 的 302 `Location`，正文 0 字节，不用 token 也不受 API 限流影响：
+
+```bash
+curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/swq123459/feishu/releases/latest
+# https://github.com/swq123459/feishu/releases/tag/v0.2.0
+```
+
+完整安装/更新流程见 [`skills/interact-using-feishu/SKILL.md`](skills/interact-using-feishu/SKILL.md)。
+把探测放在调用方而不是二进制里的原因：发布渠道一旦从 GitHub 换到别处，只需改 skill，不用重新发版。
 
 ## 多卡片隔离
 

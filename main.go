@@ -556,6 +556,22 @@ func main() {
 	markdownCmd.Flags().String("content", "", "markdown 正文（必填）")
 	rootCmd.AddCommand(markdownCmd)
 
+	versionCmd := &cobra.Command{
+		Use:   "version",
+		Short: "打印当前版本号",
+		Long: "打印当前版本号（如 v0.2.0；未注入版本时输出 dev）。" +
+			"是否为新版的判断由调用方（如 agent skill）自行探测远端，CLI 不访问网络。",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			setLogLevel(cfg.logLevel)
+			if len(args) > 0 {
+				return fmt.Errorf("多余参数 %q（version 不接受位置参数）", args)
+			}
+			fmt.Println(version)
+			return nil
+		},
+	}
+	rootCmd.AddCommand(versionCmd)
+
 	askCmd := &cobra.Command{
 		Use:   "ask",
 		Short: "发送交互式问题卡片并阻塞等待用户作答",
